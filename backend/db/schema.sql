@@ -37,7 +37,7 @@ CREATE TABLE measurements (
             AND unique_mac_3plus >= 0
             AND probes_rssi_75 >= 0
             AND probes_rssi_80 >= 0
-        )
+        ),
         CONSTRAINT unique_measurement_window 
             UNIQUE (start_cycle_id, end_cycle_id)
 );

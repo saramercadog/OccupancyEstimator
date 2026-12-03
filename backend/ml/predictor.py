@@ -4,6 +4,7 @@ import joblib
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+MODEL_VERSION = "gb_people_v1"
 MODEL_DIR = PROJECT_ROOT / "ml" / "models"
 
 model = joblib.load(MODEL_DIR / "gb_best_people.joblib")

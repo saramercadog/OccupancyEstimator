@@ -1,8 +1,29 @@
-from fastapi import FastAPI, HTTPException
-from backend.db.room_repository import get_rooms_db, create_room_db, activate_room_db
-from backend.api.schemas import RoomCreate, RoomResponse
+from fastapi import FastAPI, HTTPException, Path, Query
+from backend.db.room_repository import get_rooms_db, create_room_db, activate_room_db, get_room_db
+from backend.db.prediction_repository import get_latest_prediction, get_prediction_history
+from backend.api.schemas import RoomCreate, RoomResponse, PredictionResponse
 
 app = FastAPI()
+
+
+@app.get("/rooms/{room_id}/occupancy", response_model=PredictionResponse)
+def get_occupancy(room_id: int = Path(gt=0)):
+    if get_room_db(room_id) is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    prediction = get_latest_prediction(room_id)
+    if prediction is None:
+        raise HTTPException(status_code=404, detail="No predictions available for this room")
+    return prediction
+
+
+@app.get("/rooms/{room_id}/predictions", response_model=list[PredictionResponse])
+def get_predictions(
+    room_id: int = Path(gt=0),
+    limit: int = Query(default=100, ge=1, le=1000),
+):
+    if get_room_db(room_id) is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    return get_prediction_history(room_id, limit=limit)
 
 
 @app.get("/")

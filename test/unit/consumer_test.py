@@ -28,20 +28,17 @@ def make_message(payload):
     )
 
 
-@patch("backend.mqtt.consumer.insert_measurement")
-@patch("backend.mqtt.consumer.get_active_room_id")
+@patch("backend.mqtt.consumer.process_measurement")
 def test_valid_measurement(
-    mock_get_room,
     mock_insert,
     valid_measurement
 ):
-    mock_get_room.return_value = 1
     mock_insert.return_value = True
 
     on_message(None, None, make_message(valid_measurement))
 
     mock_insert.assert_called_once_with(
-        valid_measurement, 1
+        valid_measurement
     )
 
 
@@ -55,7 +52,7 @@ def test_valid_measurement(
         ("total_probes", "invalid"),
     ]
 )
-@patch("backend.mqtt.consumer.insert_measurement")
+@patch("backend.mqtt.consumer.process_measurement")
 def test_invalid_measurements(
     mock_insert,
     field,
@@ -70,7 +67,7 @@ def test_invalid_measurements(
     mock_insert.assert_not_called()
 
 
-@patch("backend.mqtt.consumer.insert_measurement")
+@patch("backend.mqtt.consumer.process_measurement")
 def test_missing_field(mock_insert, valid_measurement):
     del valid_measurement["total_probes"]
 
@@ -79,7 +76,7 @@ def test_missing_field(mock_insert, valid_measurement):
     mock_insert.assert_not_called()
 
 
-@patch("backend.mqtt.consumer.insert_measurement")
+@patch("backend.mqtt.consumer.process_measurement")
 def test_invalid_json(mock_insert):
     message = SimpleNamespace(payload=b"{invalid json}")
 

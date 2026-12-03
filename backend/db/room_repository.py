@@ -1,4 +1,15 @@
 from backend.db.database import get_connection
+from psycopg.rows import dict_row
+
+
+def get_room_db(room_id: int) -> dict | None:
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                "SELECT id, name, max_capacity, is_active FROM rooms WHERE id = %s",
+                (room_id,),
+            )
+            return cursor.fetchone()
 
 
 def get_active_room_id() -> int | None:
@@ -126,3 +137,12 @@ def activate_room_db(room_id: int) -> dict | None:
         "max_capacity": row[2],
         "is_active": row[3]
     }
+
+
+
+def get_active_room(conn) -> dict | None:
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            "SELECT id, max_capacity FROM rooms WHERE is_active = TRUE FOR SHARE;"
+        )
+        return cursor.fetchone()

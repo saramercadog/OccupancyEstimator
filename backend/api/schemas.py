@@ -1,4 +1,16 @@
-from pydantic import BaseModel, Field, field_validator, BaseModel, Field, ConfigDict, model_validator
+from datetime import datetime
+
+from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
+
+
+class PredictionResponse(BaseModel):
+    id: int
+    measurement_id: int
+    room_id: int
+    estimated_people: int = Field(ge=0)
+    model_version: str
+    observed_at: datetime
+    created_at: datetime
 
 class RoomCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)

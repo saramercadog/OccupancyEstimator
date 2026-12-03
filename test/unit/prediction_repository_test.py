@@ -1,95 +1,50 @@
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.db.database import get_connection
-from backend.db.prediction_repository import insert_prediction
+from backend.db.prediction_repository import (
+    get_latest_prediction,
+    get_prediction_history,
+    insert_prediction,
+)
 
 
-@pytest.fixture
-def measurement_id():
-    """
-    Find a measurement that does not already have a prediction.
-    """
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("""
-                SELECT m.id
-                FROM measurements m
-                LEFT JOIN predictions p
-                    ON p.measurement_id = m.id
-                WHERE p.id IS NULL
-                ORDER BY m.id DESC
-                LIMIT 1;
-            """)
+@pytest.mark.parametrize("row, expected", [((12,), 12), (None, None)])
+def test_insert_prediction(row, expected):
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = row
 
-            row = cursor.fetchone()
-
-    if row is None:
-        pytest.skip("No measurement available for testing")
-
-    yield row[0]
-
-    # Clean up the prediction created during the test.
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(
-                "DELETE FROM predictions WHERE measurement_id = %s",
-                (row[0],)
-            )
+    assert insert_prediction(conn, 5, 7, "gb_people_v1") == expected
+    sql, params = cursor.execute.call_args.args
+    assert params == (5, 7, "gb_people_v1")
+    assert "ON CONFLICT (measurement_id) DO NOTHING" in sql
+    conn.commit.assert_not_called()
+    conn.rollback.assert_not_called()
 
 
-def test_insert_prediction(measurement_id):
-    prediction_id = insert_prediction(
-        measurement_id=measurement_id,
-        estimated_people=7,
-        model_version="gb_people_v1"
-    )
+@pytest.mark.parametrize("has_predictions", [True, False])
+def test_prediction_reads(has_predictions):
+    prediction = {
+        "id": 12,
+        "measurement_id": 5,
+        "room_id": 2,
+        "estimated_people": 7,
+        "model_version": "gb_people_v1",
+        "observed_at": datetime(2026, 12, 2, tzinfo=timezone.utc),
+        "created_at": datetime(2026, 12, 2, tzinfo=timezone.utc),
+    }
+    rows = [prediction] if has_predictions else []
+    with patch("backend.db.prediction_repository.get_connection") as connect:
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+        cursor.fetchall.return_value = rows
 
-    assert prediction_id is not None
+        assert get_prediction_history(2, limit=20) == rows
+        sql, params = cursor.execute.call_args.args
+        assert params == (2, 20)
+        assert "WHERE m.room_id = %s" in sql
+        assert "ORDER BY m.timestamp DESC, p.id DESC" in sql
 
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT measurement_id, estimated_people, model_version
-                FROM predictions
-                WHERE id = %s;
-                """,
-                (prediction_id,)
-            )
-
-            row = cursor.fetchone()
-
-    assert row == (measurement_id, 7, "gb_people_v1")
-
-
-def test_duplicate_prediction(measurement_id):
-    first_id = insert_prediction(
-        measurement_id=measurement_id,
-        estimated_people=7,
-        model_version="gb_people_v1"
-    )
-
-    second_id = insert_prediction(
-        measurement_id=measurement_id,
-        estimated_people=7,
-        model_version="gb_people_v1"
-    )
-
-    assert first_id is not None
-    assert second_id is None
-
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT COUNT(*)
-                FROM predictions
-                WHERE measurement_id = %s;
-                """,
-                (measurement_id,)
-            )
-
-            count = cursor.fetchone()[0]
-
-    assert count == 1
+        assert get_latest_prediction(2) == (prediction if has_predictions else None)
+        assert cursor.execute.call_args.args[1] == (2, 1)

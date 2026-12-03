@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
 
-from backend.db.database import get_connection
+from psycopg.rows import dict_row
 
-
-def insert_measurement(measurement: dict, room_id: int) -> bool:
+def insert_measurement(conn, measurement: dict, room_id: int) -> int | None:
     sql = """
         INSERT INTO measurements (
             room_id,
@@ -35,9 +34,22 @@ def insert_measurement(measurement: dict, room_id: int) -> bool:
         measurement["probes_rssi_80"],
     )
 
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(sql, values)
-            inserted_row = cursor.fetchone()
+    with conn.cursor() as cursor:
+        cursor.execute(sql, values)
+        row = cursor.fetchone()
 
-    return inserted_row is not None
+    return row[0] if row is not None else None
+
+def get_measurement_window(conn, start_cycle_id: int, end_cycle_id: int) -> dict | None:
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT m.*, p.id AS prediction_id
+            FROM measurements m
+            LEFT JOIN predictions p ON p.measurement_id = m.id
+            WHERE m.start_cycle_id = %s AND m.end_cycle_id = %s
+            FOR UPDATE OF m;
+            """,
+            (start_cycle_id, end_cycle_id),
+        )
+        return cursor.fetchone()

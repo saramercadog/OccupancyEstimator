@@ -1,6 +1,5 @@
 import json, os, pydantic, psycopg
-from backend.db.measurement_repository import insert_measurement
-from backend.db.room_repository import get_active_room_id
+from backend.services.measurement_service import process_measurement
 from backend.api.schemas import IncomingMeasurement
 import paho.mqtt.client as mqtt
 
@@ -22,7 +21,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
 def on_message(client, userdata, message):
     """
     Receives an MQTT message, deserializes its JSON payload,
-    and stores the measurement in PostgreSQL.
+    and atomically stores the measurement and model prediction in PostgreSQL.
     """
     try:
         # Step 1: Decode bytes into a UTF-8 string
@@ -36,21 +35,13 @@ def on_message(client, userdata, message):
         return
 
     try:
-        # Step 2.1: Get the active room ID
-        room_id = get_active_room_id()
-        if room_id is None:
-            print("No active room configured. Measurement not stored.")
-            return
-
-        # Step 3: Insert measurement into PostgreSQL
-        inserted = insert_measurement(measurement, room_id)
-
-        if inserted:
-            print("Measurement successfully stored for room ID:", room_id)
-        else:
+        prediction_id = process_measurement(measurement)
+        if prediction_id is None:
             print("Duplicate measurement ignored.")
+        else:
+            print("Measurement and prediction stored. Prediction ID:", prediction_id)
 
-    except (KeyError, TypeError, ValueError, psycopg.Error) as error:
+    except (KeyError, TypeError, ValueError, RuntimeError, OverflowError, psycopg.Error) as error:
         print(f"Failed to store measurement: {error}")
 
 
