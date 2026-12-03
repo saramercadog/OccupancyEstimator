@@ -1,3 +1,5 @@
+import time
+
 from pi.mqtt.publisher import publish_measurement
 from pi.processing.measurement import Measurement
 
@@ -11,15 +13,16 @@ connection. Successful delivery can be verified using an MQTT subscriber.
 '''
 
 def main():
+    start_cycle = time.time_ns()
     measurement = Measurement(
-        start_cycle_id=1,
-        end_cycle_id=10,
-        timestamp=1234567890.0,
+        start_cycle_id=start_cycle,
+        end_cycle_id=start_cycle + 9,
+        timestamp=time.time(),
         total_probes=100,
         unique_mac_addresses=50,
         unique_mac_2plus=20,
         unique_mac_3plus=10,
-        probes_rssi_75=90,
+        probes_rssi_75=60,
         probes_rssi_80=80
     )
 
