@@ -26,12 +26,13 @@ flowchart TD
     G --> H[MQTT consumer / Pydantic validation]
     H --> I[(PostgreSQL)]
     J[FastAPI room management] <--> I
-    I -. Planned inference integration .-> K[Gradient Boosting predictor]
-    K -. Planned prediction persistence .-> I
-    I -. Planned occupancy endpoints .-> L[Dashboard]
+    H --> K[Gradient Boosting predictor]
+    K --> I
+    I --> M[FastAPI occupancy endpoints]
+    M -. Planned .-> L[Dashboard]
 ```
 
-Solid arrows represent implemented data paths. Dashed arrows represent planned integrations; the predictor and prediction repository already exist as standalone components.
+Solid arrows represent implemented data paths. The dashboard is planned. Measurement and prediction writes share a PostgreSQL transaction.
 
 ## Data Pipeline
 
@@ -135,7 +136,7 @@ The MQTT modules read environment variables directly; export them in the shell b
 docker compose up -d db
 ```
 
-**Current setup caveat:** `backend/db/schema.sql` is missing a comma between the `nonnegative_counts` and `unique_measurement_window` constraints. Add that comma before initializing a fresh database:
+Initialize a fresh database with the schema:
 
 ```bash
 docker compose exec -T db psql -U occupancy_user -d occupancy_db -v ON_ERROR_STOP=1 < backend/db/schema.sql
@@ -190,8 +191,10 @@ python -m pi.main
 | GET | `/rooms` | List configured rooms |
 | POST | `/rooms` | Create a room |
 | PUT | `/rooms/{room_id}/activate` | Set the active room |
+| GET | `/rooms/{room_id}/occupancy` | Latest saved prediction by observation time |
+| GET | `/rooms/{room_id}/predictions?limit=100` | Prediction history, newest first (limit 1–1,000) |
 
-Occupancy prediction and historical trend endpoints are planned, not yet implemented.
+The MQTT consumer calls `process_measurement()`, retrieves the active room capacity, runs the model, and commits the measurement and prediction together. Failures roll back both writes. Repeated cycle windows are deduplicated. Replayed legacy measurements without predictions receive predictions using their stored features and room capacity. Headcounts are rounded to integers and floored at zero, with model version `gb_people_v1`.
 
 ## Testing
 
@@ -203,7 +206,22 @@ A manual MQTT publishing script is available:
 python -m test.integration.manual_mqtt_publish
 ```
 
-Before running it against the consumer, correct its example RSSI counts so that `probes_rssi_75 <= probes_rssi_80`, as required by the validation schema. Use a new cycle window if testing repeated inserts.
+The manual publisher uses a fresh cycle window and valid sample counts on each run.
+
+Install test dependencies and run the unit suite:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q test/unit
+```
+
+With PostgreSQL running and Mosquitto installed, run the automated inference integration checks:
+
+```bash
+RUN_INFERENCE_INTEGRATION=1 python -m pytest -q test/integration/inference_test.py
+```
+
+These checks create and remove temporary PostgreSQL schemas and start a temporary local MQTT broker. They exercise the saved model, concurrent duplicates, rollback and retry, legacy measurements, and API retrieval of MQTT-generated predictions.
 
 ## Privacy and Limitations
 
@@ -221,10 +239,10 @@ Before running it against the consumer, correct its example RSSI counts so that 
 - [x] MQTT publisher and validated consumer
 - [x] PostgreSQL measurement persistence and room management API
 - [x] Standalone model inference and prediction repository
-- [ ] Integrate inference and prediction persistence into ingestion
-- [ ] Implement current occupancy and historical trend endpoints
+- [x] Integrate inference and prediction persistence into ingestion
+- [x] Implement current occupancy and prediction history endpoints
 - [ ] Build an interactive occupancy dashboard
 - [ ] Expand to multiple sensors and independently validate new environments
 - [ ] Harden deployment, broker security, and monitoring
 
-**Project status:** Active development. The sensing and ingestion components are implemented; automated prediction integration and the dashboard remain in development.
+**Project status:** Active development. Sensing, transactional inference, and occupancy API endpoints are implemented. The dashboard remains in development.
